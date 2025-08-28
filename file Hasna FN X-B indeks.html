@@ -1,0 +1,298 @@
+<!DOCTYPE ahtml>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Identifikasi Anime</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl p-8 space-y-6">
+        <h1 class="text-3xl font-bold text-center text-gray-800">Identifikasi Anime</h1>
+        <p class="text-center text-gray-600">Unggah tangkapan layar, atau potongan adegan, atau masukkan URL gambar.</p>
+
+        <!-- Bagian Unggah File -->
+        <div class="flex items-center justify-center w-full">
+            <label for="dropzone-file" class="flex flex-col items-center justify-center w-full h-64 border-2 border-gray-300 border-dashed rounded-2xl cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors duration-200">
+                <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                    <svg class="w-8 h-8 mb-4 text-gray-500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 16">
+                        <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 13h3a3 3 0 0 0 0-6h-.025A5.56 5.56 0 0 0 16 6.5 5.5 5.5 0 0 0 5.207 5.207l-.001-.001A7.127 7.127 0 0 1 1 10.5M6 16V9.5M3 13h6a3 3 0 0 1 0 6h-.025A5.56 5.56 0 0 1 16 6.5 5.5 5.5 0 0 1 5.207 5.207l-.001-.001A7.127 7.127 0 0 1 1 10.5"/>
+                    </svg>
+                    <p class="mb-2 text-sm text-gray-500"><span class="font-semibold">Klik untuk mengunggah</span> atau seret dan jatuhkan</p>
+                    <p class="text-xs text-gray-500">SVG, PNG, JPG, atau GIF (MAX. 5MB)</p>
+                </div>
+                <input id="dropzone-file" type="file" class="hidden" accept="image/*" />
+            </label>
+        </div>
+
+        <div class="relative flex items-center my-4">
+            <div class="flex-grow border-t border-gray-300"></div>
+            <span class="flex-shrink mx-4 text-gray-400">ATAU</span>
+            <div class="flex-grow border-t border-gray-300"></div>
+        </div>
+
+        <!-- Bagian Input URL -->
+        <div>
+            <label for="image-url" class="block text-sm font-medium text-gray-700 mb-2">Masukkan URL Gambar</label>
+            <input type="text" id="image-url" placeholder="cth: https://example.com/anime.jpg" class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors duration-200" />
+        </div>
+        
+        <div id="preview-container" class="hidden">
+            <h3 class="text-xl font-semibold text-gray-800 mb-2 text-center">Pratinjau Gambar</h3>
+            <div class="flex justify-center">
+                <img id="image-preview" class="rounded-xl shadow-md max-h-80" src="#" alt="Pratinjau gambar yang diunggah" />
+            </div>
+        </div>
+
+        <button id="identify-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 disabled:bg-gray-400" disabled>
+            Identifikasi Anime
+        </button>
+
+        <div id="loading-spinner" class="hidden flex justify-center items-center">
+            <div class="w-8 h-8 border-4 border-t-4 border-gray-200 border-t-blue-500 rounded-full animate-spin"></div>
+            <span class="ml-2 text-gray-600">Menganalisis gambar...</span>
+        </div>
+
+        <div id="result-container" class="hidden bg-gray-50 p-6 rounded-2xl border border-gray-200">
+            <h3 class="text-xl font-semibold text-gray-800 mb-4">Hasil Identifikasi</h3>
+            <pre id="json-output" class="bg-gray-200 p-4 rounded-lg overflow-x-auto text-sm text-gray-700"></pre>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the Canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // Initialize Firebase
+        let app, db, auth, userId;
+        
+        async function initializeFirebase() {
+            try {
+                if (!firebaseConfig) {
+                    throw new Error("Firebase configuration is not available.");
+                }
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // Wait for the auth state to be ready
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("Firebase initialized. User ID:", userId);
+                    } else {
+                        console.log("No user is signed in.");
+                    }
+                });
+
+            } catch (error) {
+                console.error("Failed to initialize Firebase:", error);
+                document.body.innerHTML = `<div class="p-8 text-center bg-red-100 text-red-700 rounded-lg">Kesalahan saat menginisialisasi Firebase. Harap periksa konsol untuk detailnya.</div>`;
+            }
+        }
+
+        initializeFirebase();
+
+        const apiKey = ""; // The API key will be injected at runtime
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+        
+        const fileInput = document.getElementById('dropzone-file');
+        const urlInput = document.getElementById('image-url');
+        const identifyBtn = document.getElementById('identify-btn');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const resultContainer = document.getElementById('result-container');
+        const jsonOutput = document.getElementById('json-output');
+        const imagePreview = document.getElementById('image-preview');
+        const previewContainer = document.getElementById('preview-container');
+
+        let imageData = null;
+
+        // Function to enable/disable the button
+        function checkInputs() {
+            if (fileInput.files.length > 0 || urlInput.value.trim() !== '') {
+                identifyBtn.disabled = false;
+            } else {
+                identifyBtn.disabled = true;
+            }
+        }
+
+        // Set event listener for file input
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                if (file.size > 5 * 1024 * 1024) {
+                    jsonOutput.textContent = 'Ukuran file maksimal adalah 5MB. Silakan pilih file lain.';
+                    resultContainer.classList.remove('hidden');
+                    fileInput.value = '';
+                    imageData = null;
+                    checkInputs();
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    imageData = {
+                        data: e.target.result.split(',')[1],
+                        mimeType: file.type
+                    };
+                    imagePreview.src = e.target.result;
+                    previewContainer.classList.remove('hidden');
+                    urlInput.value = ''; // Clear URL input if a file is uploaded
+                    checkInputs();
+                    identifyBtn.click(); // Automatically trigger button click
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Set event listener for URL input
+        urlInput.addEventListener('input', () => {
+            if (urlInput.value.trim() !== '') {
+                imageData = null; // Clear file data if a URL is entered
+                fileInput.value = '';
+                imagePreview.src = urlInput.value;
+                previewContainer.classList.remove('hidden');
+            } else {
+                previewContainer.classList.add('hidden');
+            }
+            checkInputs();
+        });
+        
+        // Set event listener for the identify button
+        identifyBtn.addEventListener('click', async () => {
+            if (!userId) {
+                jsonOutput.textContent = 'Autentikasi belum selesai. Silakan coba lagi.';
+                resultContainer.classList.remove('hidden');
+                return;
+            }
+
+            let dataToSend = null;
+            let mimeType = null;
+
+            if (imageData) {
+                dataToSend = imageData.data;
+                mimeType = imageData.mimeType;
+            } else if (urlInput.value.trim() !== '') {
+                jsonOutput.textContent = 'Mengambil gambar dari URL tidak dapat berfungsi secara langsung di browser karena masalah CORS. Silakan unduh gambar dan unggah sebagai file.';
+                resultContainer.classList.remove('hidden');
+                return;
+            } else {
+                return;
+            }
+
+            loadingSpinner.classList.remove('hidden');
+            resultContainer.classList.add('hidden');
+            jsonOutput.textContent = '';
+            identifyBtn.disabled = true;
+
+            try {
+                const prompt = "Identifikasi anime dari gambar ini. Analisis adegan untuk mengenali judul anime, episode, dan deskripsi singkat. Jika memungkinkan, berikan perkiraan waktu adegan dalam episode. Jawab dalam format JSON seperti ini: {\"judul_anime\": \"...\", \"nomor_episode\": \"...\", \"deskripsi_adegan\": \"...\", \"perkiraan_waktu\": \"...\"}. Jika gambar bukan dari anime, balas: {\"error\": \"Gambar bukan dari anime\"}.";
+
+                const payload = {
+                    contents: [
+                        {
+                            role: "user",
+                            parts: [
+                                { text: prompt },
+                                {
+                                    inlineData: {
+                                        mimeType: mimeType,
+                                        data: dataToSend
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    generationConfig: {
+                        responseMimeType: "application/json"
+                    }
+                };
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const content = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                
+                if (content) {
+                    try {
+                        const parsedJson = JSON.parse(content);
+                        jsonOutput.textContent = JSON.stringify(parsedJson, null, 2);
+                        resultContainer.classList.remove('hidden');
+                        
+                        // Save the result to Firestore
+                        const docRef = doc(db, `artifacts/${appId}/users/${userId}/anime_search_history/${Date.now()}`);
+                        await setDoc(docRef, {
+                            query: prompt,
+                            image: mimeType,
+                            result: parsedJson,
+                            timestamp: new Date().toISOString()
+                        });
+                        console.log("Result saved to Firestore successfully.");
+
+                    } catch (e) {
+                        jsonOutput.textContent = `Kesalahan: Gagal mem-parsing respons JSON atau menyimpan data. Respons dari API: ${content}`;
+                        resultContainer.classList.remove('hidden');
+                        console.error("JSON parsing or Firestore saving error:", e);
+                    }
+                } else {
+                    jsonOutput.textContent = 'Kesalahan: Tidak ada hasil yang diterima dari API.';
+                    resultContainer.classList.remove('hidden');
+                }
+
+            } catch (error) {
+                console.error('Kesalahan saat mengidentifikasi anime:', error);
+                jsonOutput.textContent = `Terjadi kesalahan: ${error.message}. Coba lagi.`;
+                resultContainer.classList.add('hidden');
+            } finally {
+                loadingSpinner.classList.add('hidden');
+                identifyBtn.disabled = false;
+            }
+        });
+
+        // Add drag and drop functionality
+        const dropzone = document.querySelector('label[for="dropzone-file"]');
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('border-blue-500', 'bg-blue-50');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('border-blue-500', 'bg-blue-50');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('border-blue-500', 'bg-blue-50');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                fileInput.files = files;
+                fileInput.dispatchEvent(new Event('change'));
+            }
+        });
+    </script>
+</body>
+</html>
